@@ -1,0 +1,284 @@
+<!DOCTYPE html><script type="application/json" id="cowork-artifact-meta">
+{
+  "name": "Journal Triage",
+  "schemaVersion": 1,
+  "description": "Journal article triage app for Daisy's research areas. One-card-at-a-time interface: Save triggers a deep dive request, Undecided queues for later, Skip advances. 12 real papers confirmed from UMGC OneSearch across 4 research areas: generational dynamics, CEO/CSR/China, female entrepreneurship, supply chain."
+}
+</script>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Journal Triage</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f7f7f5; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+.app { width: 100%; max-width: 420px; }
+.header { margin-bottom: 14px; }
+.app-title { font-size: 13px; font-weight: 600; color: #5f5e5a; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 10px; }
+.progress-wrap { display: flex; gap: 3px; margin-bottom: 4px; }
+.pip { flex: 1; height: 3px; border-radius: 2px; background: #d3d1c7; transition: background 0.2s; }
+.pip.done { background: #1D9E75; }
+.pip.active { background: #7F77DD; }
+.counter { font-size: 12px; color: #888780; }
+
+.card { background: #fff; border: 0.5px solid #d3d1c7; border-radius: 14px; padding: 20px; min-height: 300px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; animation: fadeIn 0.2s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.journal-tag { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 8px; background: #EEEDFE; color: #3C3489; }
+.year-tag { font-size: 11px; padding: 3px 10px; border-radius: 8px; background: #f1efe8; color: #5f5e5a; }
+.topic-tag { font-size: 11px; padding: 3px 8px; border-radius: 8px; background: #E1F5EE; color: #0F6E56; }
+.card-title { font-size: 15px; font-weight: 600; line-height: 1.45; color: #1a1a18; }
+.card-authors { font-size: 12px; color: #888780; line-height: 1.4; }
+.card-abstract { font-size: 13px; line-height: 1.65; color: #5f5e5a; flex: 1; }
+.card-source { font-size: 11px; color: #b4b2a9; margin-top: 2px; font-style: italic; }
+
+.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.btn { padding: 11px 4px; border-radius: 10px; border: 0.5px solid #b4b2a9; font-size: 13px; font-weight: 500; cursor: pointer; text-align: center; background: #fff; color: #2c2c2a; transition: all 0.12s; }
+.btn:hover { background: #f1efe8; }
+.btn:active { transform: scale(0.97); }
+.btn-save { border-color: #0F6E56; color: #0F6E56; background: #E1F5EE; }
+.btn-save:hover { background: #9FE1CB; }
+.btn-skip { border-color: #993C1D; color: #993C1D; background: #FAECE7; }
+.btn-skip:hover { background: #F5C4B3; }
+
+.done-card { background: #fff; border: 0.5px solid #d3d1c7; border-radius: 14px; padding: 20px; margin-bottom: 14px; }
+.done-title { font-size: 15px; font-weight: 600; color: #1a1a18; margin-bottom: 14px; }
+.done-section { font-size: 12px; font-weight: 600; color: #888780; text-transform: uppercase; letter-spacing: 0.05em; margin: 12px 0 6px; }
+.saved-item { padding: 10px 12px; border-radius: 10px; background: #E1F5EE; border: 0.5px solid #5DCAA5; margin-bottom: 6px; }
+.saved-item-title { font-size: 13px; font-weight: 500; color: #085041; line-height: 1.4; }
+.saved-item-meta { font-size: 11px; color: #0F6E56; margin-top: 3px; }
+.maybe-item { padding: 10px 12px; border-radius: 10px; background: #EEEDFE; border: 0.5px solid #AFA9EC; margin-bottom: 6px; }
+.maybe-item-title { font-size: 13px; font-weight: 500; color: #26215C; line-height: 1.4; }
+.maybe-item-meta { font-size: 11px; color: #534AB7; margin-top: 3px; }
+.restart-btn { width: 100%; padding: 11px; border-radius: 10px; border: 0.5px solid #b4b2a9; font-size: 13px; font-weight: 500; cursor: pointer; background: #f1efe8; color: #444441; margin-top: 12px; }
+.restart-btn:hover { background: #d3d1c7; }
+
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1a1a18; color: #fff; font-size: 12px; padding: 10px 16px; border-radius: 10px; max-width: 340px; text-align: center; z-index: 999; line-height: 1.5; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="app-title">Journal Triage</div>
+    <div class="progress-wrap" id="pips"></div>
+    <div class="counter" id="counter"></div>
+  </div>
+  <div id="main"></div>
+</div>
+
+<script>
+const articles = [
+  {
+    journal: "Int'l Journal of Human Resource Management",
+    year: 2021,
+    vol: "Vol.32(14), pp.2911–2951",
+    title: "Introducing a cognitive approach in research about generational differences: the case of motivation",
+    authors: "Van Rossem, Annick",
+    topics: ["Generational", "Motivation"],
+    abstract: "Academic reviews on multigenerational work settings reveal fragmented findings across work values and motivation. This article proposes a cognitive framework — drawing on social cognition and schema theory — to explain why generational cohorts develop different motivational profiles, arguing that cognitive mediators (not birth-year labels) should be the unit of analysis. Offers a research agenda to reconcile conflicting empirical findings in the literature."
+  },
+  {
+    journal: "SA Journal of Human Resource Management",
+    year: 2018,
+    vol: "Vol.16(2), pp.e1–e10",
+    title: "Generational differences in workplace motivation",
+    authors: "Heyns, Marita M. & Kerr, Marilyn D.",
+    topics: ["Generational", "Motivation"],
+    abstract: "Despite increasing age diversity in the workforce, organisations still know relatively little about how diverging motivational needs of different generations influence engagement. This quantitative study examines how Baby Boomers, Gen X, and Millennials differ on intrinsic vs. extrinsic motivation, finding meaningful variation across cohorts with implications for reward design and talent retention strategies."
+  },
+  {
+    journal: "Small Business Economics",
+    year: 2021,
+    vol: "Vol.57(1), pp.47–74",
+    title: "Do employees' generational cohorts influence corporate venturing? A multilevel analysis",
+    authors: "Guerrero, Maribel; Amorós, José Ernesto & Urbano, David",
+    topics: ["Generational", "Entrepreneurship"],
+    abstract: "Entrepreneurship and strategic management debates require a better understanding of how workplace generational cohorts shape corporate venturing activity. Using multilevel analysis, this study finds that Millennial-dominant workforces are associated with higher rates of intrapreneurship and innovation initiatives, moderated by organizational culture and managerial support structures."
+  },
+  {
+    journal: "Journal of Business and Psychology",
+    year: 2010,
+    vol: "Vol.25(2), pp.315–324",
+    title: "Generational Differences in Work Ethic: An Examination of Measurement Equivalence Across Three Cohorts",
+    authors: "Meriac, John P.; Woehr, David J. & Banister, Christina",
+    topics: ["Generational", "Work values"],
+    abstract: "This study examines measurement equivalence of a work ethic scale across Baby Boomers, Gen X, and Gen Y. Confirmatory factor analyses establish configural and metric invariance, confirming that generational comparisons on work ethic dimensions are statistically valid. Gen Y scores lower on centrality of work but similarly on morality and wasted time dimensions, challenging popular assumptions about Millennial work attitudes."
+  },
+  {
+    journal: "European Journal of Marketing",
+    year: 2024,
+    vol: "Vol.58(10), pp.2129–2168",
+    title: "Female CEOs and corporate social responsibility: effect of CEO gender on relational and rational CSR",
+    authors: "Gala, Prachi; Kashmiri, Saim & Nicol, Cameron Duncan",
+    topics: ["CSR", "Gender", "CEO"],
+    abstract: "This study explores whether and how firms led by female CEOs differ from male-led firms in the types of CSR they pursue. Drawing on upper echelons theory, it finds that female CEOs emphasize relational CSR (stakeholder relationships, community investment) while male CEOs favor rational CSR (environmental compliance, efficiency). The effect is stronger in consumer-facing industries and is moderated by board gender composition."
+  },
+  {
+    journal: "Journal of Corporate Finance",
+    year: 2017,
+    vol: "Vol.42, pp.75–99",
+    title: "The role of board gender and foreign ownership in the CSR performance of Chinese listed firms",
+    authors: "McGuinness, Paul B.; Vieito, João Paulo & Wang, Mingzhu",
+    topics: ["CSR", "China", "Gender"],
+    abstract: "China's promotion of CSR has coincided with a marked increase in female board members and foreign equity investors in Chinese listed firms. Using Rankins' (RKS) CSR scoring data, this study finds that both female board representation and foreign ownership independently improve CSR performance, with stronger joint effects in non-state-owned enterprises, suggesting complementary governance mechanisms."
+  },
+  {
+    journal: "Journal of Business Ethics",
+    year: 2021,
+    vol: "Vol.174(3), pp.595–612",
+    title: "CSR and Family CEO: The Moderating Role of CEO's Age",
+    authors: "Meier, Olivier & Schier, Guillaume",
+    topics: ["CSR", "CEO", "Leadership"],
+    abstract: "Linking family and nonfamily CEO types with CSR outcomes, this study provides evidence that family CEOs are positively associated with both external and internal CSR, whereas nonfamily CEOs in family firms show weaker CSR engagement. CEO age moderates these relationships: older family CEOs exhibit stronger CSR commitment, consistent with socioemotional wealth theory and long-term orientation arguments."
+  },
+  {
+    journal: "Entrepreneurship and Regional Development",
+    year: 2024,
+    vol: "Vol.36(3–4), pp.294–311",
+    title: "Scaling the great wall: how women entrepreneurs in China overcome cultural barriers through digital affordances",
+    authors: "Wiig, Heidi; Schou, Peter Kalum & Hansen, Birte",
+    topics: ["Female entrepreneurship", "China", "Digital"],
+    abstract: "Women in patriarchal societies face cultural barriers hindering their pursuit of entrepreneurship. This study examines how Chinese women entrepreneurs leverage digital platforms as affordances to circumvent institutional and social constraints — gaining market access, building networks, and achieving legitimacy outside traditional gatekeeping structures. Findings contribute to digital entrepreneurship theory in high-context cultures."
+  },
+  {
+    journal: "Frontiers in Psychology",
+    year: 2020,
+    vol: "Vol.11, p.1557",
+    title: "Women Entrepreneurship: A Systematic Review to Outline the Boundaries of Scientific Literature",
+    authors: "Cardella, Giuseppina M.; Hernández-Sánchez, Brizeida R. & Sánchez-García, José Carlos",
+    topics: ["Female entrepreneurship", "Review"],
+    abstract: "A systematic review of the women entrepreneurship literature, mapping theoretical frameworks, methodologies, and core findings across 20 years of research. Identifies dominant themes — access to finance, work-family balance, social capital, and institutional context — and highlights underrepresentation of non-Western samples. Proposes a process model from entrepreneurial intention through venture performance for future research."
+  },
+  {
+    journal: "Journal of Managerial Psychology",
+    year: 2012,
+    vol: "Vol.27(5), pp.428–458",
+    title: "Gender and entrepreneurship: a review and process model",
+    authors: "Sullivan, Diane M. & Meek, William R.",
+    topics: ["Female entrepreneurship", "Gender"],
+    abstract: "This review of the gender and entrepreneurship literature presents a process model spanning intention, entry, resource acquisition, and performance. Finds persistent gender gaps at every stage, with structural barriers (access to finance, networks) compounding attitudinal factors. The model provides a unifying framework for disconnected sub-literatures and guides future empirical work comparing female and male entrepreneurial trajectories."
+  },
+  {
+    journal: "Management Decision",
+    year: 2022,
+    vol: "Vol.60(11), pp.2952–2971",
+    title: "Understanding opportunism in buyer–supplier–supplier triadic relationships: the role of power asymmetry",
+    authors: "Zou, Qi & Wang, Yuan",
+    topics: ["Supply chain", "Power"],
+    abstract: "Firms often struggle with opportunistic behavior from supply chain partners. This study extends dyadic supply chain research to triadic buyer–supplier–supplier configurations, showing that power asymmetry amplifies opportunism — especially when the dominant buyer can play suppliers against one another. Transaction cost theory and relational governance mechanisms are proposed as countermeasures, with managerial guidance for SME suppliers."
+  },
+  {
+    journal: "Journal of Business & Industrial Marketing",
+    year: 2017,
+    vol: "Vol.32(7), pp.987–997",
+    title: "The effects of supply chain fairness and buyer's power sources on supplier innovation performance",
+    authors: "Kim, Kyung-Tae; Lee, Jung Seung & Lee, Su-Yol",
+    topics: ["Supply chain", "Power", "Innovation"],
+    abstract: "This study examines how contractual fairness and buyer power sources jointly affect supplier innovation performance, with social capital accumulation as a mediating mechanism. Coercive buyer power reduces fairness perceptions and suppresses supplier innovation, while expert and referent power enhance it. Social capital fully mediates the fairness–innovation link, offering actionable levers for supply chain managers seeking to stimulate upstream innovation."
+  }
+];
+
+let current = 0;
+const decisions = {};
+
+function showToast(msg) {
+  const existing = document.querySelector('.toast');
+  if (existing) existing.remove();
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => { if (t.parentNode) t.remove(); }, 4000);
+}
+
+function renderPips() {
+  document.getElementById('pips').innerHTML = articles.map((_, i) =>
+    `<div class="pip ${i < current ? 'done' : i === current ? 'active' : ''}"></div>`
+  ).join('');
+}
+
+function renderCounter() {
+  if (current < articles.length) {
+    document.getElementById('counter').textContent = `Article ${current + 1} of ${articles.length}`;
+  } else {
+    document.getElementById('counter').textContent = 'All done';
+  }
+}
+
+function renderCard() {
+  const a = articles[current];
+  const topicTags = a.topics.map(t => `<span class="topic-tag">${t}</span>`).join('');
+  document.getElementById('main').innerHTML = `
+    <div class="card" id="artCard">
+      <div class="tags">
+        <span class="journal-tag">${a.journal}</span>
+        <span class="year-tag">${a.year}</span>
+        ${topicTags}
+      </div>
+      <p class="card-title">${a.title}</p>
+      <p class="card-authors">${a.authors}</p>
+      <p class="card-abstract">${a.abstract}</p>
+      <p class="card-source">${a.vol} · verified via UMGC OneSearch</p>
+    </div>
+    <div class="actions">
+      <button class="btn btn-save" onclick="decide('save')">✓ Save &amp; dive</button>
+      <button class="btn" onclick="decide('maybe')">? Undecided</button>
+      <button class="btn btn-skip" onclick="decide('skip')">✕ Skip</button>
+    </div>
+  `;
+}
+
+function renderDone() {
+  const saved = Object.entries(decisions).filter(([,v]) => v === 'save');
+  const maybe = Object.entries(decisions).filter(([,v]) => v === 'maybe');
+  const savedHtml = saved.length
+    ? saved.map(([i]) => `<div class="saved-item"><div class="saved-item-title">${articles[i].title}</div><div class="saved-item-meta">${articles[i].journal} · ${articles[i].year}</div></div>`).join('')
+    : '<p style="font-size:13px;color:#888780;">None saved this round.</p>';
+  const maybeHtml = maybe.length
+    ? maybe.map(([i]) => `<div class="maybe-item"><div class="maybe-item-title">${articles[i].title}</div><div class="maybe-item-meta">${articles[i].journal} · ${articles[i].year}</div></div>`).join('')
+    : '';
+  document.getElementById('main').innerHTML = `
+    <div class="done-card">
+      <div class="done-title">Round complete — ${saved.length} saved, ${maybe.length} undecided</div>
+      <div class="done-section">Saved for deep dive</div>
+      ${savedHtml}
+      ${maybe.length ? `<div class="done-section">Undecided</div>${maybeHtml}` : ''}
+      <button class="restart-btn" onclick="restart()">↺ Start over</button>
+    </div>
+  `;
+}
+
+function decide(action) {
+  decisions[current] = action;
+  if (action === 'save') {
+    const a = articles[current];
+    try {
+      window.sendPrompt(`Deep dive on this article: "${a.title}" by ${a.authors} (${a.journal}, ${a.year}, ${a.vol})`);
+      showToast('Saved ✓ — deep dive request sent to chat');
+    } catch(e) {
+      showToast(`Saved ✓ — ask Claude to deep dive on: "${a.title.substring(0, 55)}…"`);
+    }
+  }
+  current++;
+  renderPips();
+  renderCounter();
+  if (current >= articles.length) renderDone();
+  else renderCard();
+}
+
+function restart() {
+  current = 0;
+  Object.keys(decisions).forEach(k => delete decisions[k]);
+  renderPips();
+  renderCounter();
+  renderCard();
+}
+
+renderPips();
+renderCounter();
+renderCard();
+</script>
+</body>
+</html>
